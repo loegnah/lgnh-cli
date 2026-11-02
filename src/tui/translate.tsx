@@ -353,7 +353,13 @@ export function TranslateScreen(props: TranslateScreenProps) {
       </Show>
 
       {/* Footer Shortcuts */}
-      <box marginTop="auto" border={["top"]} borderStyle="single" borderColor="#333333">
+      <box
+        marginTop="auto"
+        flexShrink={0}
+        border={["top"]}
+        borderStyle="single"
+        borderColor="#333333"
+      >
         <Show
           when={phase() === "result"}
           fallback={
