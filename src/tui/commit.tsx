@@ -56,6 +56,7 @@ function formatCommitStdout(
 
 export function CommitScreen(props: CommitScreenProps) {
   const [verify, setVerify] = createSignal(props.initialOptions?.verify ?? true);
+  const [all, setAll] = createSignal(props.initialOptions?.all ?? false);
   const [push, setPush] = createSignal(props.initialOptions?.push ?? false);
   const [edit, setEdit] = createSignal(props.initialOptions?.edit ?? false);
 
@@ -115,6 +116,7 @@ export function CommitScreen(props: CommitScreenProps) {
 
     const currentOptions: CommitOptions = {
       verify: verify(),
+      all: all(),
       push: push(),
       edit: edit(),
     };
@@ -262,6 +264,8 @@ export function CommitScreen(props: CommitScreenProps) {
     if (props.mode === "integrated" && !isDone()) {
       if (e.name === "v") {
         setVerify(!verify());
+      } else if (e.name === "a") {
+        setAll(!all());
       } else if (e.name === "p") {
         setPush(!push());
       } else if (e.name === "e") {
@@ -295,6 +299,9 @@ export function CommitScreen(props: CommitScreenProps) {
       >
         <text fg={verify() ? "green" : "#666666"} marginRight={3}>
           [v] Verify: {verify() ? "ON" : "OFF"}
+        </text>
+        <text fg={all() ? "green" : "#666666"} marginRight={3}>
+          [a] Stage all: {all() ? "ON" : "OFF"}
         </text>
         <text fg={push() ? "green" : "#666666"} marginRight={3}>
           [p] Push: {push() ? "ON" : "OFF"}
@@ -450,7 +457,7 @@ export function CommitScreen(props: CommitScreenProps) {
               fallback={
                 <text fg="#666666">
                   {props.mode === "integrated"
-                    ? "[Enter/c] Start Commit  [v/p/e] Toggle Options  [Esc/q] Home"
+                    ? "[Enter/c] Start Commit  [v/a/p/e] Toggle Options  [Esc/q] Home"
                     : "[Esc/q] Exit"}
                 </text>
               }

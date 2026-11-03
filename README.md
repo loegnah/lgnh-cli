@@ -44,6 +44,7 @@ lgnh commit             # verify project (lint/typecheck), generate message, com
 lgnh commit-fast        # skip verification, generate message, commit
 lgnh commit-push        # verify project, generate message, commit, and push
 lgnh commit-fast-push   # skip verification, commit, and push
+lgnh commit -a          # stage all changes (git add -A) without prompting
 lgnh commit -e          # edit generated message before committing
 
 # Output mode (automatic by default)
@@ -55,7 +56,7 @@ lgnh file-server                    # serve the current directory on port 13131
 lgnh file-server ./dist -p 8080     # serve another directory on another port
 ```
 
-Screens entered from home return to the menu with Esc. Visiting Commit does not stage or commit anything: select verification, push and editor options, then explicitly start the workflow. Commit uses only staged changes by default; if unstaged or untracked files exist, it asks for 10 seconds whether to run `git add -A` and falls back to staged-only when unanswered. Settings uses the existing config file and model format.
+Screens entered from home return to the menu with Esc. Visiting Commit does not stage or commit anything: select verification, stage-all, push and editor options, then explicitly start the workflow. Commit uses only staged changes by default; pass `-a` / `--all` to run `git add -A` immediately without prompting, or if unstaged or untracked files exist without `-a`, it asks for 10 seconds whether to run `git add -A` and falls back to staged-only when unanswered. Settings uses the existing config file and model format.
 
 Translation result shortcuts also accept `ㅊ` (copy), `ㅁ` (next), and `ㅂ` (quit); these characters remain ordinary text while editing. Results support keyboard scrolling. Ctrl+C cancels the active subprocess operation and restores the terminal; completed Git changes are not rolled back. Git editors and credential prompts temporarily take ownership of the terminal.
 

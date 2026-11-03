@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveDispatch, parseOutputMode, resolveOutputMode } from "./cli.ts";
-import { promptStageAllPlain } from "./commands/commit.ts";
+import { commitCommand, promptStageAllPlain } from "./commands/commit.ts";
 import { getStagedDiff } from "./git.ts";
 import { formatCost, formatUsage } from "./omp.ts";
 import { runProcess } from "./process.ts";
@@ -223,4 +223,30 @@ test("getStagedDiff commits staged changes by default and prompts only when unst
 test("promptStageAllPlain defaults to false (staged only) when timeout elapses without answer", async () => {
   const decision = await promptStageAllPlain(2, 30);
   expect(decision).toBe(false);
+});
+
+test("commitCommand forwards -a/--all and -e/--edit options while keeping default false", async () => {
+  const captured: unknown[] = [];
+  const env = {
+    tuiEligible: true,
+    async runTui(opts: unknown) {
+      captured.push(opts);
+    },
+  };
+
+  await commitCommand.run({ name: "commit", args: [] }, env);
+  await commitCommand.run({ name: "commit", args: ["-a"] }, env);
+  await commitCommand.run({ name: "commit-fast-push", args: ["--all", "-e"] }, env);
+
+  expect(captured).toEqual([
+    { screen: "commit", options: { verify: true, push: false, all: false, edit: false } },
+    { screen: "commit", options: { verify: true, push: false, all: true, edit: false } },
+    { screen: "commit", options: { verify: false, push: true, all: true, edit: true } },
+  ]);
+
+  const leadingAll = resolveDispatch(["-a", "commit"], false);
+  expect(leadingAll.kind).toBe("command");
+  if (leadingAll.kind === "command") {
+    expect(leadingAll.invocation).toEqual({ name: "commit", args: ["-a"] });
+  }
 });

@@ -13,9 +13,11 @@ export type OutputModeRequest = "auto" | "plain" | "tui";
 /** Resolved output mode: either the lazily loaded renderer or sequential text. */
 export type OutputMode = "plain" | "tui";
 
-// Leading edit and mode flags may precede the command; every other token is the command name.
-// Mode flags are consumed before dispatch, while edit flags are forwarded to the command.
+// Leading commit and mode flags may precede the command; every other token is the command name.
+// Mode flags are consumed before dispatch, while command flags are forwarded to the command.
 const LEADING_FLAGS: Record<string, true> = {
+  "-a": true,
+  "--all": true,
   "-e": true,
   "--edit": true,
   "--plain": true,

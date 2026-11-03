@@ -160,15 +160,16 @@ const COMMIT_MODES: Record<string, Pick<CommitOptions, "verify" | "push">> = {
 export const commitCommand: Command = {
   names: Object.keys(COMMIT_MODES),
   help: [
-    "  lgnh commit [-e|--edit]             verify, generate message, commit",
-    "  lgnh commit-fast [-e|--edit]        skip verification, commit",
-    "  lgnh commit-push [-e|--edit]        verify, commit, and push",
-    "  lgnh commit-fast-push [-e|--edit]   skip verification, commit, and push",
+    "  lgnh commit [-a|--all] [-e|--edit]             verify, generate message, commit",
+    "  lgnh commit-fast [-a|--all] [-e|--edit]        skip verification, commit",
+    "  lgnh commit-push [-a|--all] [-e|--edit]        verify, commit, and push",
+    "  lgnh commit-fast-push [-a|--all] [-e|--edit]   skip verification, commit, and push",
   ].join("\n"),
   async run({ name, args }, env): Promise<void> {
     const mode = COMMIT_MODES[name]!;
     const options: CommitOptions = {
       ...mode,
+      all: args.includes("-a") || args.includes("--all"),
       edit: args.includes("-e") || args.includes("--edit"),
     };
     if (env.tuiEligible) {

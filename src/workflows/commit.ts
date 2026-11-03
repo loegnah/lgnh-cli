@@ -11,6 +11,7 @@ export interface CommitOptions {
   verify: boolean;
   edit: boolean;
   push: boolean;
+  all?: boolean;
 }
 
 export type CommitStep = "verify" | "stage" | "generate" | "commit" | "push";
@@ -98,7 +99,8 @@ export async function runCommitWorkflow(
     });
   }
 
-  const staged = await runStep("stage", () => getStagedDiff(signal, context.confirmStageAll), {
+  const confirmStageAll = options.all ? async () => true : context.confirmStageAll;
+  const staged = await runStep("stage", () => getStagedDiff(signal, confirmStageAll), {
     done: (value) => {
       if (value.status === "clean") return "No changes to commit";
       if (value.status === "no_staged") return "No staged changes to commit";
