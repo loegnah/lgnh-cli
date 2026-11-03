@@ -55,7 +55,7 @@ lgnh file-server                    # serve the current directory on port 13131
 lgnh file-server ./dist -p 8080     # serve another directory on another port
 ```
 
-Screens entered from home return to the menu with Esc. Visiting Commit does not stage or commit anything: select verification, push and editor options, then explicitly start the workflow. Settings uses the existing config file and model format.
+Screens entered from home return to the menu with Esc. Visiting Commit does not stage or commit anything: select verification, push and editor options, then explicitly start the workflow. Commit uses only staged changes by default; if unstaged or untracked files exist, it asks for 10 seconds whether to run `git add -A` and falls back to staged-only when unanswered. Settings uses the existing config file and model format.
 
 Translation result shortcuts also accept `ㅊ` (copy), `ㅁ` (next), and `ㅂ` (quit); these characters remain ordinary text while editing. Results support keyboard scrolling. Ctrl+C cancels the active subprocess operation and restores the terminal; completed Git changes are not rolled back. Git editors and credential prompts temporarily take ownership of the terminal.
 

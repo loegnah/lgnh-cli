@@ -3,6 +3,7 @@ import { styleText } from "node:util";
 import { useKeyboard } from "@opentui/solid";
 import {
   runCommitWorkflow,
+  STAGE_PROMPT_TIMEOUT_MS,
   type CommitOptions,
   type CommitStep,
   type WorkflowEvent,
@@ -67,9 +68,48 @@ export function CommitScreen(props: CommitScreenProps) {
   const [resolvedModel, setResolvedModel] = createSignal<string | null>(null);
   const [usage, setUsage] = createSignal<OmpUsage | null>(null);
   const [pushTarget, setPushTarget] = createSignal<string | null>(null);
-  const [cleanTree, setCleanTree] = createSignal(false);
+  const [noChangesMsg, setNoChangesMsg] = createSignal<string | null>(null);
+  const [stagePrompt, setStagePrompt] = createSignal<{
+    unstagedCount: number;
+    remainingSec: number;
+    resolve: (stageAll: boolean) => void;
+  } | null>(null);
   const [stepList, setStepList] = createSignal<StepInfo[]>([]);
 
+  function askStageAll(unstagedCount: number, signal: AbortSignal): Promise<boolean> {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    let settled = false;
+    const finish = (stageAll: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(interval);
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      setStagePrompt(null);
+      resolve(stageAll);
+    };
+    const onAbort = () => finish(false);
+    if (signal.aborted) {
+      resolve(false);
+      return promise;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    const deadline = Date.now() + STAGE_PROMPT_TIMEOUT_MS;
+    setStagePrompt({
+      unstagedCount,
+      remainingSec: Math.ceil(STAGE_PROMPT_TIMEOUT_MS / 1000),
+      resolve: finish,
+    });
+
+    const interval = setInterval(() => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setStagePrompt((prev) => (prev ? { ...prev, remainingSec: left } : null));
+    }, 250);
+
+    const timer = setTimeout(() => finish(false), STAGE_PROMPT_TIMEOUT_MS);
+    return promise;
+  }
   async function startWorkflow() {
     if (isRunning() || props.operations.busy) return;
 
@@ -94,7 +134,7 @@ export function CommitScreen(props: CommitScreenProps) {
     setIsRunning(true);
     setErrorMessage(null);
     setIsDone(false);
-    setCleanTree(false);
+    setNoChangesMsg(null);
     setUsage(null);
     const handleEvent = (event: WorkflowEvent) => {
       if (event.type === "step") {
@@ -127,6 +167,7 @@ export function CommitScreen(props: CommitScreenProps) {
           const result = await runCommitWorkflow(currentOptions, {
             signal,
             onEvent: handleEvent,
+            confirmStageAll: (unstagedCount) => askStageAll(unstagedCount, signal),
             beforeGit: async () => {
               props.suspendRenderer();
             },
@@ -138,11 +179,15 @@ export function CommitScreen(props: CommitScreenProps) {
           setIsDone(true);
 
           if (!result.changed) {
-            setCleanTree(true);
+            const msg =
+              result.reason === "no_staged"
+                ? "No staged changes to commit."
+                : "Nothing to commit, working tree clean.";
+            setNoChangesMsg(msg);
             if (props.mode === "direct") {
               props.onComplete({
                 exitCode: 0,
-                stdout: "Nothing to commit, working tree clean.\n",
+                stdout: `${msg}\n`,
               });
               return;
             }
@@ -188,8 +233,23 @@ export function CommitScreen(props: CommitScreenProps) {
   });
 
   useKeyboard((e) => {
+    const prompt = stagePrompt();
+    if (prompt) {
+      if (e.name === "y" || e.raw === "y" || e.raw === "Y" || e.raw === "ㅛ") {
+        prompt.resolve(true);
+      } else if (
+        e.name === "n" ||
+        e.raw === "n" ||
+        e.raw === "N" ||
+        e.raw === "ㅜ" ||
+        e.name === "return" ||
+        e.name === "escape"
+      ) {
+        prompt.resolve(false);
+      }
+      return;
+    }
     if (isRunning() || props.operations.busy) return;
-
     if (e.name === "escape" || e.name === "q") {
       if (props.mode === "integrated") {
         props.onBackToHome();
@@ -283,6 +343,26 @@ export function CommitScreen(props: CommitScreenProps) {
         </box>
       </Show>
 
+      {/* Unstaged Prompt */}
+      <Show when={stagePrompt()}>
+        <box
+          borderStyle="rounded"
+          borderColor="yellow"
+          title="Unstaged Changes"
+          titleColor="yellow"
+          flexDirection="column"
+          padding={1}
+          marginBottom={1}
+        >
+          <text fg="yellow">
+            Unstaged changes found ({stagePrompt()?.unstagedCount} file(s)). Stage all (git add -A)?
+          </text>
+          <text fg="white">
+            [y] Stage all [n/Enter] Staged only (default, {stagePrompt()?.remainingSec}s)
+          </text>
+        </box>
+      </Show>
+
       {/* Token breakdown */}
       <Show when={tokenBreakdown()}>
         <box
@@ -333,9 +413,9 @@ export function CommitScreen(props: CommitScreenProps) {
       </Show>
 
       {/* Clean Tree Message */}
-      <Show when={cleanTree()}>
+      <Show when={noChangesMsg()}>
         <box marginBottom={1}>
-          <text fg="green">✔ Nothing to commit, working tree clean.</text>
+          <text fg="green">✔ {noChangesMsg()}</text>
         </box>
       </Show>
 
@@ -383,7 +463,11 @@ export function CommitScreen(props: CommitScreenProps) {
             </Show>
           }
         >
-          <text fg="yellow">Running workflow... [Ctrl+C] Cancel</text>
+          <text fg="yellow">
+            {stagePrompt()
+              ? `[y] Stage all  [n/Enter] Staged only (${stagePrompt()?.remainingSec}s)  [Ctrl+C] Cancel`
+              : "Running workflow... [Ctrl+C] Cancel"}
+          </text>
         </Show>
       </box>
     </box>

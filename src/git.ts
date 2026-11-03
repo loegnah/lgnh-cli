@@ -14,15 +14,40 @@ function stripDiffMetadata(raw: string): string {
     .trim();
 }
 
+export type StagedDiffResult =
+  | { status: "clean" }
+  | { status: "no_staged" }
+  | { status: "staged"; diff: string; stat: string; stagedAll: boolean };
+
 export async function getStagedDiff(
   signal?: AbortSignal,
-): Promise<{ diff: string; stat: string } | null> {
-  await runProcess(["git", "add", "-A"], { signal });
-  const statusRes = await runProcess(["git", "status", "-s"], { signal });
+  confirmStageAll?: (unstagedCount: number) => Promise<boolean>,
+  cwd?: string,
+): Promise<StagedDiffResult> {
+  const statusRes = await runProcess(["git", "status", "--porcelain"], { signal, cwd });
   if (statusRes.exitCode !== 0) {
     throw new StepError(statusRes.stderr.trim() || "git status failed");
   }
-  if (!statusRes.stdout.trim()) return null;
+  const lines = statusRes.stdout.split(/\r?\n/).filter((line) => line.length >= 2);
+  if (lines.length === 0) return { status: "clean" };
+
+  const unstagedCount = lines.filter((line) => line[1] !== " ").length;
+  const hasStaged = lines.some((line) => line[0] !== " " && line[0] !== "?");
+
+  let stagedAll = false;
+  if (unstagedCount > 0) {
+    stagedAll = (await confirmStageAll?.(unstagedCount)) ?? false;
+    if (stagedAll) {
+      const addRes = await runProcess(["git", "add", "-A"], { signal, cwd });
+      if (addRes.exitCode !== 0) {
+        throw new StepError(addRes.stderr.trim() || "git add failed");
+      }
+    } else if (!hasStaged) {
+      return { status: "no_staged" };
+    }
+  } else if (!hasStaged) {
+    return { status: "clean" };
+  }
   const res = await runProcess(
     [
       "git",
@@ -37,7 +62,7 @@ export async function getStagedDiff(
       ":(exclude)*.min.*",
       ":(exclude)*.map",
     ],
-    { signal },
+    { signal, cwd },
   );
   if (res.exitCode !== 0) {
     throw new StepError("Failed to get staged diff", res.stderr.trim() || undefined);
@@ -45,8 +70,9 @@ export async function getStagedDiff(
   let diff = stripDiffMetadata(res.stdout);
   if (diff.length > MAX_DIFF_CHARS)
     diff = diff.slice(0, MAX_DIFF_CHARS) + "\n[diff truncated for length]";
-  const stat = (await runProcess(["git", "diff", "--cached", "--stat"], { signal })).stdout;
-  return { diff, stat };
+  const stat = (await runProcess(["git", "diff", "--cached", "--stat"], { signal, cwd })).stdout;
+  if (!stat.trim()) return { status: "no_staged" };
+  return { status: "staged", diff, stat, stagedAll };
 }
 
 export async function executeCommit(

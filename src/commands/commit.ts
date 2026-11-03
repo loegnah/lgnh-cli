@@ -1,7 +1,11 @@
 import { formatError } from "../errors.ts";
 import { formatUsage } from "../omp.ts";
-import { runCommitWorkflow } from "../workflows/commit.ts";
-import type { CommitOptions, WorkflowEvent } from "../workflows/commit.ts";
+import {
+  runCommitWorkflow,
+  STAGE_PROMPT_TIMEOUT_MS,
+  type CommitOptions,
+  type WorkflowEvent,
+} from "../workflows/commit.ts";
 import type { Command } from "./types.ts";
 
 function formatElapsed(ms: number): string {
@@ -49,12 +53,89 @@ function printWorkflowEvent(event: WorkflowEvent): void {
   }
 }
 
+export function promptStageAllPlain(
+  unstagedCount: number,
+  timeoutMs = STAGE_PROMPT_TIMEOUT_MS,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const stdin = process.stdin;
+  const isTTY = Boolean(stdin.isTTY && typeof stdin.setRawMode === "function");
+  const wasRaw = isTTY ? Boolean(stdin.isRaw) : false;
+  let settled = false;
+
+  process.stdout.write(
+    `Unstaged changes found (${unstagedCount} file(s)). Stage all (git add -A)? [y/N] (${Math.ceil(timeoutMs / 1000)}s): `,
+  );
+
+  const finish = (stageAll: boolean, echo: string) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    stdin.off("data", onData);
+    signal?.removeEventListener("abort", onAbort);
+    if (isTTY) {
+      stdin.setRawMode(wasRaw);
+    }
+    stdin.pause();
+    process.stdout.write(`${echo}\n`);
+    resolve(stageAll);
+  };
+
+  const onAbort = () => finish(false, "n");
+
+  const onData = (chunk: Buffer | string) => {
+    const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+    if (text.includes("\x03")) {
+      finish(false, "");
+      process.kill(process.pid, "SIGINT");
+      return;
+    }
+    const key = text.trim().toLowerCase();
+    if (key === "y" || key === "yes" || key === "ㅛ") {
+      finish(true, isTTY ? "y" : "");
+    } else if (
+      key === "n" ||
+      key === "no" ||
+      key === "ㅜ" ||
+      key === "" ||
+      text === "\x1b" ||
+      text.includes("\r") ||
+      text.includes("\n")
+    ) {
+      finish(false, isTTY ? "n" : "");
+    }
+  };
+
+  const timer = setTimeout(() => {
+    finish(false, "n (timeout — staged only)");
+  }, timeoutMs);
+
+  if (signal?.aborted) {
+    finish(false, "n");
+    return promise;
+  }
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  if (isTTY) {
+    stdin.setRawMode(true);
+  }
+  stdin.resume();
+  stdin.on("data", onData);
+  return promise;
+}
+
 async function runCommitPlain(name: string, options: CommitOptions): Promise<void> {
   console.log(`lgnh ${name}`);
   try {
-    const result = await runCommitWorkflow(options, { onEvent: printWorkflowEvent });
+    const result = await runCommitWorkflow(options, {
+      onEvent: printWorkflowEvent,
+      confirmStageAll: promptStageAllPlain,
+    });
     if (!result.changed) {
-      console.log("Working tree clean.");
+      console.log(
+        result.reason === "no_staged" ? "No staged changes to commit." : "Working tree clean.",
+      );
       return;
     }
     const summary = result.pushTarget

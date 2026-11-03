@@ -5,6 +5,8 @@ import { analyzeContext, formatUsage, generateCommitMessage } from "../omp.ts";
 import type { ContextTokenBreakdown, OmpUsage } from "../omp.ts";
 import { runProjectVerification } from "./verification.ts";
 
+export const STAGE_PROMPT_TIMEOUT_MS = 10_000;
+
 export interface CommitOptions {
   verify: boolean;
   edit: boolean;
@@ -30,10 +32,11 @@ export interface WorkflowContext {
   onEvent?: (event: WorkflowEvent) => void;
   beforeGit?: () => void | Promise<void>;
   afterGit?: () => void | Promise<void>;
+  confirmStageAll?: (unstagedCount: number) => Promise<boolean>;
 }
 
 export type CommitResult =
-  | { changed: false }
+  | { changed: false; reason: "clean" | "no_staged" }
   | {
       changed: true;
       message: string;
@@ -95,11 +98,17 @@ export async function runCommitWorkflow(
     });
   }
 
-  const staged = await runStep("stage", () => getStagedDiff(signal), {
-    done: (value) => (value ? "Staged changes" : "No changes to commit"),
+  const staged = await runStep("stage", () => getStagedDiff(signal, context.confirmStageAll), {
+    done: (value) => {
+      if (value.status === "clean") return "No changes to commit";
+      if (value.status === "no_staged") return "No staged changes to commit";
+      return value.stagedAll ? "Staged all changes" : "Using staged changes";
+    },
   });
 
-  if (!staged) return { changed: false };
+  if (staged.status !== "staged") {
+    return { changed: false, reason: staged.status };
+  }
 
   const metrics = analyzeContext(staged.stat, staged.diff);
   emit({ type: "context", metrics });

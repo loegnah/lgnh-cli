@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveDispatch, parseOutputMode, resolveOutputMode } from "./cli.ts";
+import { promptStageAllPlain } from "./commands/commit.ts";
+import { getStagedDiff } from "./git.ts";
 import { formatCost, formatUsage } from "./omp.ts";
-
+import { runProcess } from "./process.ts";
+import { STAGE_PROMPT_TIMEOUT_MS } from "./workflows/commit.ts";
 const repoRoot = join(import.meta.dir, "..");
 const bin = join(repoRoot, "bin", "lgnh-cli.ts");
 
@@ -133,4 +136,91 @@ test("usage exposes cached tokens that account for the difference from input and
   expect(
     formatUsage({ input: 50, output: 10, cacheRead: 30, cacheWrite: 60, totalTokens: 150 }),
   ).toBe("150 tokens (in 50 · out 10 · cache read 30 · cache write 60)");
+});
+
+test("getStagedDiff commits staged changes by default and prompts only when unstaged changes exist", async () => {
+  expect(STAGE_PROMPT_TIMEOUT_MS).toBe(10_000);
+
+  const dir = mkdtempSync(join(tmpdir(), "lgnh-git-stage-"));
+  try {
+    await runProcess(["git", "init"], { cwd: dir });
+    await runProcess(["git", "config", "user.email", "test@example.com"], { cwd: dir });
+    await runProcess(["git", "config", "user.name", "Test"], { cwd: dir });
+
+    // Clean repo -> status: clean, no prompt
+    let prompted = 0;
+    const cleanRes = await getStagedDiff(
+      undefined,
+      async () => {
+        prompted++;
+        return true;
+      },
+      dir,
+    );
+    expect(cleanRes).toEqual({ status: "clean" });
+    expect(prompted).toBe(0);
+
+    // Unstaged file only + decline (default) -> status: no_staged, file remains unstaged
+    writeFileSync(join(dir, "unstaged.txt"), "hello\n");
+    let observedUnstaged = 0;
+    const noStagedRes = await getStagedDiff(
+      undefined,
+      async (count) => {
+        observedUnstaged = count;
+        return false;
+      },
+      dir,
+    );
+    expect(observedUnstaged).toBe(1);
+    expect(noStagedRes).toEqual({ status: "no_staged" });
+
+    // Stage one file, leave another unstaged -> decline keeps only staged file
+    writeFileSync(join(dir, "staged.txt"), "staged content\n");
+    await runProcess(["git", "add", "staged.txt"], { cwd: dir });
+    const stagedOnlyRes = await getStagedDiff(
+      undefined,
+      async (count) => {
+        observedUnstaged = count;
+        return false;
+      },
+      dir,
+    );
+    expect(observedUnstaged).toBe(1);
+    expect(stagedOnlyRes.status).toBe("staged");
+    if (stagedOnlyRes.status === "staged") {
+      expect(stagedOnlyRes.stagedAll).toBe(false);
+      expect(stagedOnlyRes.diff).toContain("staged content");
+      expect(stagedOnlyRes.diff).not.toContain("hello");
+    }
+
+    // When all changes are staged -> does not prompt
+    rmSync(join(dir, "unstaged.txt"));
+    prompted = 0;
+    const allAlreadyStaged = await getStagedDiff(
+      undefined,
+      async () => {
+        prompted++;
+        return false;
+      },
+      dir,
+    );
+    expect(prompted).toBe(0);
+    expect(allAlreadyStaged.status).toBe("staged");
+
+    // Unstaged file + confirm (true) -> stages all via git add -A
+    writeFileSync(join(dir, "extra.txt"), "extra content\n");
+    const stageAllRes = await getStagedDiff(undefined, async () => true, dir);
+    expect(stageAllRes.status).toBe("staged");
+    if (stageAllRes.status === "staged") {
+      expect(stageAllRes.stagedAll).toBe(true);
+      expect(stageAllRes.diff).toContain("extra content");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("promptStageAllPlain defaults to false (staged only) when timeout elapses without answer", async () => {
+  const decision = await promptStageAllPlain(2, 30);
+  expect(decision).toBe(false);
 });
