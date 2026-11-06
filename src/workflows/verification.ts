@@ -18,7 +18,7 @@ export async function runProjectVerification(signal?: AbortSignal): Promise<stri
   if (!existsSync(pkgPath)) return [];
   const pkg: PackageJson = JSON.parse(readFileSync(pkgPath, "utf-8"));
   const scripts = pkg.scripts ?? {};
-  const targets = scripts.check ? ["check"] : ["lint", "typecheck"].filter((s) => scripts[s]);
+  const targets = ["format", "lint", "typecheck"].filter((s) => scripts[s]);
   for (const t of targets) {
     const res = await runProcess(["bun", "run", t], { cwd: projectRoot, signal });
     if (res.exitCode !== 0) {
