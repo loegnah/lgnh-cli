@@ -96,15 +96,36 @@ export async function executeCommit(
   }
 }
 
+async function readGitOutput(args: string[], signal?: AbortSignal): Promise<string> {
+  const proc = await runProcess(["git", ...args], { signal });
+  return proc.exitCode === 0 ? proc.stdout.trim() : "";
+}
+
+async function resolvePushRemote(branch: string, signal?: AbortSignal): Promise<string> {
+  const configured =
+    (await readGitOutput(["config", "--get", `branch.${branch}.pushRemote`], signal)) ||
+    (await readGitOutput(["config", "--get", "remote.pushDefault"], signal));
+  if (configured) return configured;
+  const remotes = (await readGitOutput(["remote"], signal)).split(/\r?\n/).filter(Boolean);
+  if (remotes.length === 0) throw new StepError("Git push failed", "No git remote configured");
+  return remotes.includes("origin") ? "origin" : remotes[0]!;
+}
+
+async function buildPushArgs(signal?: AbortSignal): Promise<string[]> {
+  if (await readGitOutput(["rev-parse", "--abbrev-ref", "@{u}"], signal)) return ["push"];
+  const branch = await readGitOutput(["symbolic-ref", "--short", "HEAD"], signal);
+  if (!branch) throw new StepError("Git push failed", "Cannot push from a detached HEAD");
+  const remote = await resolvePushRemote(branch, signal);
+  return ["push", "--set-upstream", remote, branch];
+}
+
 export async function executePush(signal?: AbortSignal): Promise<string> {
-  const proc = await runProcess(["git", "push"], { signal });
+  const proc = await runProcess(["git", ...(await buildPushArgs(signal))], { signal });
   if (proc.exitCode !== 0) {
     const detail = (proc.stderr || proc.stdout).trim();
     throw new StepError("Git push failed", detail);
   }
-  const upstream = (
-    await runProcess(["git", "rev-parse", "--abbrev-ref", "@{u}"], { signal })
-  ).stdout.trim();
+  const upstream = await readGitOutput(["rev-parse", "--abbrev-ref", "@{u}"], signal);
   if (upstream) return upstream;
-  return (await runProcess(["git", "rev-parse", "--abbrev-ref", "HEAD"], { signal })).stdout.trim();
+  return readGitOutput(["rev-parse", "--abbrev-ref", "HEAD"], signal);
 }
