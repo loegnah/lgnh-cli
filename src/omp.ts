@@ -142,7 +142,6 @@ async function callOmp(
         "-p",
         "--mode",
         "json",
-        "--no-tools",
         "--no-lsp",
         "--no-skills",
         "--no-rules",

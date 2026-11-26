@@ -13,7 +13,7 @@
     "typecheck": "bun check",
     "package": "bun scripts/build.ts",
     "setup": "bun scripts/setup.ts",
-    "deploy": "bun run package && bun scripts/deploy.ts"
+    "deploy": "bun scripts/deploy.ts"
   },
   "dependencies": {
     "@opentui/core": "0.5.17",
